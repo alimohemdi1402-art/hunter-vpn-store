@@ -61,6 +61,7 @@ nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:13px}nav a
 .dashboard{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:13px}.dash-link{display:block;color:white}.dash-link:hover{border-color:var(--blue)}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:15px}@media(max-width:650px){.two-col{grid-template-columns:1fr}.hero{padding-top:45px}nav{gap:10px}}
 footer{border-top:1px solid var(--line);margin-top:30px;padding:25px 4%;text-align:center;color:#7589a5;font-size:12px}
 .logo-preview{width:86px;height:86px;object-fit:contain;background:#091323;border:1px solid var(--line);border-radius:14px;padding:8px}
+.badge-ok{color:#7aefb8}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.toolbar input{min-width:220px;max-width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#091323;color:white;font:inherit}.mini{font-size:12px;color:var(--muted)}.metric-note{font-size:11px;color:var(--muted)}
 </style>
 """
 
@@ -115,9 +116,38 @@ def load_store_data():
     try:
         with STORE_DATA.open("r", encoding="utf-8") as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
     except (OSError, ValueError, TypeError):
-        return {}
+        d = {}
+
+    if not isinstance(d, dict):
+        d = {}
+
+    products = d.get("products")
+    if not isinstance(products, dict) or not products:
+        d["products"] = {
+            "✅V2BOX-V2RAY✅": {
+                "description": "حجم را بصورت دستی وارد کنید",
+                "levels": {},
+                "price_per_gb": 5000
+            },
+            "Wirguard Gaming": {
+                "description": ".",
+                "levels": {},
+                "price_per_gb": 11000
+            },
+            "Wirguard Gaming Pro": {
+                "description": "وایرگارد گیمینگ پرو قوی ترین وایرگارد حال حاضر",
+                "levels": {},
+                "price_per_gb": 20000
+            },
+            "Ping best": {
+                "description": "با این محصول میتوانید وبگردی کنید و پینگ زیر 60 دریافت کنید",
+                "levels": {},
+                "price_per_gb": 10000
+            }
+        }
+
+    return d
 
 def current_user():
     if not session.get("user_id"):
@@ -362,7 +392,7 @@ def admin_dashboard():
         messages = con.execute("SELECT COUNT(*) FROM site_messages WHERE status='جدید'").fetchone()[0]
     return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/">⚡ HUNTER ADMIN</a><nav><a href="/account">حساب من</a><a href="/admin/branding">لوگوها</a><a href="/admin/settings">تنظیمات</a></nav></header><main class="wrap"><section class="section"><h1>⚙️ مدیریت فروشگاه</h1><div class="dashboard">
 <div class="card"><div class="stat">{{ visits }}</div><div class="stat-label">بازدید صفحات</div></div><div class="card"><div class="stat">{{ regs }}</div><div class="stat-label">ثبت‌نام سایت</div></div><div class="card"><div class="stat">{{ linked }}</div><div class="stat-label">حساب تلگرام متصل</div></div><div class="card"><div class="stat">{{ users|length }}</div><div class="stat-label">مشتریان ربات</div></div><div class="card"><div class="stat">{{ balance|money }}</div><div class="stat-label">مجموع کیف پول</div></div><div class="card"><div class="stat">{{ pending }}</div><div class="stat-label">رسیدهای در انتظار</div></div><div class="card"><div class="stat">{{ deliveries }}</div><div class="stat-label">سفارش‌های در صف تحویل</div></div><div class="card"><div class="stat">{{ completed }}</div><div class="stat-label">سفارش‌های تکمیل‌شده</div></div><div class="card"><div class="stat">{{ messages }}</div><div class="stat-label">پیام‌های پشتیبانی جدید</div></div></div></section>
-<section class="section grid"><a class="card dash-link" href="/admin/branding"><h3>🖼 مدیریت لوگوها</h3><p class="muted">لوگوی سایت، تصویر ربات و کانال را بارگذاری کن.</p></a><a class="card dash-link" href="/admin/settings"><h3>⚙️ تنظیمات سایت</h3><p class="muted">لینک ربات، پشتیبانی و تنظیمات عمومی.</p></a><a class="card dash-link" href="/admin/messages"><h3>📩 پیام‌های پشتیبانی</h3><p class="muted">مشاهده پیام‌های ثبت‌شده مشتریان.</p></a><a class="card dash-link" href="/admin/customers"><h3>👥 مشتریان سایت</h3><p class="muted">فهرست حساب‌ها و وضعیت اتصال تلگرام.</p></a><a class="card dash-link" href="/admin/trials"><h3>🎁 درخواست‌های تست</h3><p class="muted">وضعیت درخواست‌های تست رایگان ثبت‌شده در ربات.</p></a><a class="card dash-link" href="/admin/products"><h3>🛒 محصولات فروشگاه</h3><p class="muted">نمایش سرویس‌ها و قیمت‌های فعلی ربات.</p></a><div class="card"><h3>🔌 اتصال پنل VPN</h3><p class="muted">ساخت خودکار کانفیگ، حجم باقی‌مانده و تاریخ انقضا پس از اتصال API پنل فعال می‌شود.</p></div></section></main></body></html>""",
+<section class="section grid"><a class="card dash-link" href="/admin/branding"><h3>🖼 مدیریت لوگوها</h3><p class="muted">لوگوی سایت، تصویر ربات و کانال را بارگذاری کن.</p></a><a class="card dash-link" href="/admin/settings"><h3>⚙️ تنظیمات سایت</h3><p class="muted">لینک ربات، پشتیبانی و تنظیمات عمومی.</p></a><a class="card dash-link" href="/admin/messages"><h3>📩 پیام‌های پشتیبانی</h3><p class="muted">مشاهده پیام‌های ثبت‌شده مشتریان.</p></a><a class="card dash-link" href="/admin/analytics"><h3>📊 آمار بازدید و ثبت‌نام</h3><p class="muted">گزارش روزانه و آمار کلی سایت.</p></a><a class="card dash-link" href="/admin/orders"><h3>🧾 همه سفارش‌ها</h3><p class="muted">مشاهده سفارش‌های تکمیل‌شده و در انتظار.</p></a><a class="card dash-link" href="/admin/customers"><h3>👥 مشتریان سایت</h3><p class="muted">فهرست حساب‌ها و وضعیت اتصال تلگرام.</p></a><a class="card dash-link" href="/admin/trials"><h3>🎁 درخواست‌های تست</h3><p class="muted">وضعیت درخواست‌های تست رایگان ثبت‌شده در ربات.</p></a><a class="card dash-link" href="/admin/products"><h3>🛒 محصولات فروشگاه</h3><p class="muted">نمایش سرویس‌ها و قیمت‌های فعلی ربات.</p></a><div class="card"><h3>🔌 اتصال پنل VPN</h3><p class="muted">ساخت خودکار کانفیگ، حجم باقی‌مانده و تاریخ انقضا پس از اتصال API پنل فعال می‌شود.</p></div></section></main></body></html>""",
         visits=visits, regs=regs, linked=linked, users=users, balance=money(balance),
         pending=len(d.get("pending", {})), deliveries=len(d.get("awaiting_delivery", {})),
         completed=len(d.get("completed_orders", [])), messages=messages)
@@ -370,9 +400,14 @@ def admin_dashboard():
 @app.route("/admin/customers")
 @admin_required
 def admin_customers():
+    q = request.args.get("q", "").strip()[:80]
     with connect_db() as con:
-        rows = con.execute("SELECT id,username,created_at,telegram_id FROM users ORDER BY id DESC LIMIT 200").fetchall()
-    return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/admin">{% if settings.site_logo %}<img src="{{ url_for('static',filename='uploads/'+settings.site_logo) }}">{% else %}<span class="brand-mark">⚡</span>{% endif %}<span>HUNTER ADMIN</span></a><a href="/admin">بازگشت مدیریت</a></header><main class="wrap"><section class="section"><h1>👥 مشتریان سایت</h1><p class="muted">آخرین ۲۰۰ حساب ثبت‌شده</p><div class="table-wrap"><table><tr><th>شناسه</th><th>نام کاربری</th><th>تاریخ ثبت‌نام</th><th>اتصال تلگرام</th></tr>{% for x in rows %}<tr><td>{{ x.id }}</td><td>{{ x.username }}</td><td>{{ x.created_at }}</td><td>{{ x.telegram_id or 'متصل نشده' }}</td></tr>{% else %}<tr><td colspan="4" class="empty">مشتری ثبت نشده است.</td></tr>{% endfor %}</table></div></section></main></body></html>""", rows=rows)
+        if q:
+            like = f"%{q}%"
+            rows = con.execute("SELECT id,username,created_at,telegram_id FROM users WHERE username LIKE ? OR CAST(telegram_id AS TEXT) LIKE ? ORDER BY id DESC LIMIT 200", (like, like)).fetchall()
+        else:
+            rows = con.execute("SELECT id,username,created_at,telegram_id FROM users ORDER BY id DESC LIMIT 200").fetchall()
+    return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/admin">{% if settings.site_logo %}<img src="{{ url_for('static',filename='uploads/'+settings.site_logo) }}">{% else %}<span class="brand-mark">⚡</span>{% endif %}<span>HUNTER ADMIN</span></a><a href="/admin">بازگشت مدیریت</a></header><main class="wrap"><section class="section"><h1>👥 مشتریان سایت</h1><p class="muted">جست‌وجو با نام کاربری یا شناسه تلگرام · حداکثر ۲۰۰ نتیجه</p><form class="toolbar" method="get"><input name="q" value="{{ q }}" placeholder="نام کاربری یا Telegram ID"><button>جست‌وجو</button><a class="btn secondary" href="/admin/customers">پاک‌کردن</a></form><div class="table-wrap"><table><tr><th>شناسه</th><th>نام کاربری</th><th>تاریخ ثبت‌نام</th><th>اتصال تلگرام</th></tr>{% for x in rows %}<tr><td>{{ x.id }}</td><td>{{ x.username }}</td><td>{{ x.created_at }}</td><td>{{ x.telegram_id or 'متصل نشده' }}</td></tr>{% else %}<tr><td colspan="4" class="empty">مشتری ثبت نشده است.</td></tr>{% endfor %}</table></div></section></main></body></html>""", rows=rows, q=q)
 
 @app.route("/admin/trials")
 @admin_required
@@ -449,6 +484,38 @@ def admin_settings():
             message = "تنظیمات ذخیره شد."
     s = get_settings()
     return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/admin">{% if settings.site_logo %}<img src="{{ url_for('static',filename='uploads/'+settings.site_logo) }}">{% else %}<span class="brand-mark">⚡</span>{% endif %}<span>HUNTER ADMIN</span></a><a href="/admin">بازگشت مدیریت</a></header><main class="wrap"><section class="panel form-panel"><h1>تنظیمات سایت</h1>{% if message %}<p class="success">{{ message }}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{ token }}"><div class="field"><label>لینک ربات تلگرام</label><input name="bot_url" value="{{ s.bot_url }}" required></div><div class="field"><label>آیدی پشتیبانی بدون @</label><input name="support_handle" value="{{ s.support_handle|replace('@','') }}" required></div><button>ذخیره تنظیمات</button></form></section></main></body></html>""", message=message, s=s, token=csrf_token())
+
+
+@app.route("/admin/orders")
+@admin_required
+def admin_orders():
+    d = load_store_data()
+    completed = d.get("completed_orders", []) if isinstance(d.get("completed_orders"), list) else []
+    pending_map = d.get("pending", {}) if isinstance(d.get("pending"), dict) else {}
+    delivery_map = d.get("awaiting_delivery", {}) if isinstance(d.get("awaiting_delivery"), dict) else {}
+    rows = []
+    for item in completed:
+        order = item.get("order", {}) or {}
+        rows.append({"uid": item.get("uid", "—"), "product": order.get("product", "سرویس"), "level": order.get("level", "—"), "price": order.get("price", 0), "status": "تکمیل‌شده", "date": item.get("created_at") or item.get("date") or item.get("delivered_at")})
+    for item in delivery_map.values():
+        order = item.get("order", {}) or {}
+        rows.append({"uid": item.get("uid", "—"), "product": order.get("product", "سرویس"), "level": order.get("level", "—"), "price": order.get("price", 0), "status": "در صف تحویل", "date": item.get("created_at") or item.get("date")})
+    for item in pending_map.values():
+        order = item.get("order", {}) or {}
+        rows.append({"uid": item.get("uid", "—"), "product": order.get("product", "سرویس"), "level": order.get("level", "—"), "price": order.get("price", 0), "status": "در انتظار بررسی رسید", "date": item.get("created_at") or item.get("date")})
+    rows.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
+    return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/admin">⚡ HUNTER ADMIN</a><a href="/admin">بازگشت مدیریت</a></header><main class="wrap"><section class="section"><h1>🧾 همه سفارش‌ها</h1><p class="muted">اطلاعات از فایل داده فعلی ربات خوانده می‌شود؛ وضعیت‌ها در این صفحه فقط نمایش داده می‌شوند.</p><div class="table-wrap"><table><tr><th>شناسه تلگرام</th><th>محصول</th><th>پلن</th><th>مبلغ</th><th>وضعیت</th><th>تاریخ</th></tr>{% for x in rows %}<tr><td>{{ x.uid }}</td><td>{{ x.product }}</td><td>{{ x.level }}</td><td>{{ x.price|money }}</td><td>{{ x.status }}</td><td>{{ x.date|stamp }}</td></tr>{% else %}<tr><td colspan="6" class="empty">سفارشی پیدا نشد.</td></tr>{% endfor %}</table></div></section></main></body></html>""", rows=rows)
+
+@app.route("/admin/analytics")
+@admin_required
+def admin_analytics():
+    with connect_db() as con:
+        visits = con.execute("SELECT date(created_at) AS day, COUNT(*) AS total FROM site_visits WHERE created_at >= datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day DESC").fetchall()
+        registrations = con.execute("SELECT date(created_at) AS day, COUNT(*) AS total FROM users WHERE created_at >= datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day DESC").fetchall()
+        total_visits = con.execute("SELECT COUNT(*) FROM site_visits").fetchone()[0]
+        today_visits = con.execute("SELECT COUNT(*) FROM site_visits WHERE date(created_at)=date('now')").fetchone()[0]
+        total_users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/admin">⚡ HUNTER ADMIN</a><a href="/admin">بازگشت مدیریت</a></header><main class="wrap"><section class="section"><h1>📊 آمار سایت</h1><div class="dashboard"><div class="card"><div class="stat">{{ total_visits }}</div><div class="stat-label">کل بازدیدهای ثبت‌شده</div></div><div class="card"><div class="stat">{{ today_visits }}</div><div class="stat-label">بازدید امروز (UTC)</div></div><div class="card"><div class="stat">{{ total_users }}</div><div class="stat-label">کل ثبت‌نام‌ها</div></div></div><div class="two-col section"><div class="card"><h2>بازدید روزانه · ۷ روز اخیر</h2>{% for x in visits %}<p>{{ x.day }} <b class="price">{{ x.total }}</b></p>{% else %}<p class="muted">هنوز آماری ثبت نشده است.</p>{% endfor %}</div><div class="card"><h2>ثبت‌نام روزانه · ۷ روز اخیر</h2>{% for x in registrations %}<p>{{ x.day }} <b class="price">{{ x.total }}</b></p>{% else %}<p class="muted">هنوز ثبت‌نامی انجام نشده است.</p>{% endfor %}</div></div><p class="mini">زمان‌بندی دیتابیس بر اساس UTC است. بازدیدهای ثبت‌شده شامل درخواست صفحات غیر استاتیک می‌شود.</p></section></main></body></html>""", visits=visits, registrations=registrations, total_visits=total_visits, today_visits=today_visits, total_users=total_users)
 
 @app.errorhandler(413)
 def too_large(_):
