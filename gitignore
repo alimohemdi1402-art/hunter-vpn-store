@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.secret_key
+hunter.db
+*.log
+.env
