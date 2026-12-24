@@ -65,12 +65,72 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:25px 4%;text-ali
 </style>
 """
 
+class PGCompat:
+    def __init__(self, raw):
+        self.raw = raw
+
+    def __enter__(self):
+        self.raw.__enter__()
+        return self
+
+    def __exit__(self, *args):
+        return self.raw.__exit__(*args)
+
+    def execute(self, sql, params=()):
+        return self.raw.execute(sql.replace("?", "%s"), params)
+
+
 def connect_db():
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if database_url:
+        import psycopg
+        from psycopg.rows import dict_row
+        raw = psycopg.connect(database_url, row_factory=dict_row, connect_timeout=15)
+        return PGCompat(raw)
     con = sqlite3.connect(DB, timeout=20)
     con.row_factory = sqlite3.Row
     return con
 
+
 def init_db():
+    if os.getenv("DATABASE_URL", "").strip():
+        with connect_db() as con:
+            con.execute("""CREATE TABLE IF NOT EXISTS users(
+                id BIGSERIAL PRIMARY KEY, username TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                telegram_id BIGINT
+            )""")
+            con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users(LOWER(username))")
+            con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_telegram_id ON users(telegram_id)")
+            con.execute("""CREATE TABLE IF NOT EXISTS link_codes(
+                code TEXT PRIMARY KEY, telegram_id BIGINT NOT NULL,
+                expires_at DOUBLE PRECISION NOT NULL, used INTEGER DEFAULT 0
+            )""")
+            con.execute("""CREATE TABLE IF NOT EXISTS site_visits(
+                id BIGSERIAL PRIMARY KEY, path TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )""")
+            con.execute("""CREATE TABLE IF NOT EXISTS site_messages(
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+                subject TEXT NOT NULL, body TEXT NOT NULL,
+                status TEXT DEFAULT 'جدید',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )""")
+            con.execute("""CREATE TABLE IF NOT EXISTS site_settings(
+                key TEXT PRIMARY KEY, value TEXT NOT NULL
+            )""")
+            defaults = {
+                "bot_url": BOT_URL_DEFAULT, "support_handle": SUPPORT_DEFAULT,
+                "site_logo": "", "bot_logo": "", "channel_logo": ""
+            }
+            for k, v in defaults.items():
+                con.execute(
+                    "INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING",
+                    (k, v)
+                )
+        return
+
     with connect_db() as con:
         con.execute("""CREATE TABLE IF NOT EXISTS users(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,16 +153,19 @@ def init_db():
         )""")
         con.execute("""CREATE TABLE IF NOT EXISTS site_messages(
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
-            subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT DEFAULT 'جدید',
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            subject TEXT NOT NULL, body TEXT NOT NULL,
+            status TEXT DEFAULT 'جدید', created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )""")
         con.execute("""CREATE TABLE IF NOT EXISTS site_settings(
             key TEXT PRIMARY KEY, value TEXT NOT NULL
         )""")
-        defaults = {"bot_url": BOT_URL_DEFAULT, "support_handle": SUPPORT_DEFAULT,
-                    "site_logo": "", "bot_logo": "", "channel_logo": ""}
+        defaults = {
+            "bot_url": BOT_URL_DEFAULT, "support_handle": SUPPORT_DEFAULT,
+            "site_logo": "", "bot_logo": "", "channel_logo": ""
+        }
         for k, v in defaults.items():
             con.execute("INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)", (k, v))
+
 
 def get_settings():
     with connect_db() as con:
@@ -238,7 +301,7 @@ def track_visit():
         try:
             with connect_db() as con:
                 con.execute("INSERT INTO site_visits(path) VALUES(?)", (request.path[:250],))
-        except sqlite3.Error:
+        except Exception:
             pass
 
 @app.context_processor
@@ -271,14 +334,16 @@ def register():
         else:
             try:
                 with connect_db() as con:
-                    cur = con.execute("INSERT INTO users(username,password_hash) VALUES(?,?)",
+                    cur = con.execute("INSERT INTO users(username,password_hash) VALUES(?,?) RETURNING id",
                                       (username, generate_password_hash(password)))
-                    user_id = cur.lastrowid
+                    user_id = cur.fetchone()["id"]
                 session.clear()
                 session.permanent = True
                 session["user_id"] = user_id
                 return redirect(url_for("account"))
-            except sqlite3.IntegrityError:
+            except Exception as e:
+                if e.__class__.__name__ not in ("IntegrityError", "UniqueViolation"):
+                    raise
                 error = "این نام کاربری قبلاً ثبت شده است."
     return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/">{% if settings.site_logo %}<img src="{{ url_for('static',filename='uploads/'+settings.site_logo) }}">{% else %}<span class="brand-mark">⚡</span>{% endif %}<span>HUNTER</span></a><nav><a href="/">خانه</a><a href="/login">ورود</a></nav></header><main class="wrap"><section class="panel form-panel"><h1>ساخت حساب کاربری</h1>{% if error %}<p class="error">{{ error }}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{ token }}"><div class="field"><label>نام کاربری</label><input name="username" minlength="3" maxlength="30" autocomplete="username" required></div><div class="field"><label>رمز عبور (حداقل ۸ کاراکتر)</label><input type="password" name="password" minlength="8" autocomplete="new-password" required></div><button>ثبت‌نام</button></form><p class="muted">حساب داری؟ <a href="/login">وارد شو</a></p></section></main></body></html>""", error=error, token=csrf_token())
 
@@ -348,7 +413,9 @@ def link_telegram():
                     con.execute("UPDATE users SET telegram_id=? WHERE id=?", (row["telegram_id"], session["user_id"]))
                     con.execute("UPDATE link_codes SET used=1 WHERE code=?", (code,))
                     message = "حساب تلگرام با موفقیت متصل شد."
-                except sqlite3.IntegrityError:
+                except Exception as e:
+                    if e.__class__.__name__ not in ("IntegrityError", "UniqueViolation"):
+                        raise
                     message = "این حساب تلگرام قبلاً به حساب دیگری متصل شده است."
     return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/">{% if settings.site_logo %}<img src="{{ url_for('static',filename='uploads/'+settings.site_logo) }}">{% else %}<span class="brand-mark">⚡</span>{% endif %}<span>HUNTER</span></a><a href="/account">پنل کاربری</a></header><main class="wrap"><section class="panel form-panel"><h1>اتصال حساب تلگرام</h1><p class="muted">در ربات /link را ارسال کن و کد ۸ رقمی را وارد کن. کد ۱۰ دقیقه اعتبار دارد.</p>{% if message %}<p class="success">{{ message }}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{ token }}"><div class="field"><label>کد اتصال</label><input name="code" maxlength="16" required></div><button>اتصال حساب</button></form></section></main></body></html>""", message=message, token=csrf_token())
 
@@ -386,10 +453,10 @@ def admin_dashboard():
     users = d.get("users", {}) if isinstance(d.get("users"), dict) else {}
     balance = sum(int(u.get("balance", 0) or 0) for u in users.values() if isinstance(u, dict))
     with connect_db() as con:
-        visits = con.execute("SELECT COUNT(*) FROM site_visits").fetchone()[0]
-        regs = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        linked = con.execute("SELECT COUNT(*) FROM users WHERE telegram_id IS NOT NULL").fetchone()[0]
-        messages = con.execute("SELECT COUNT(*) FROM site_messages WHERE status='جدید'").fetchone()[0]
+        visits = con.execute("SELECT COUNT(*) AS count FROM site_visits").fetchone()["count"]
+        regs = con.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
+        linked = con.execute("SELECT COUNT(*) AS count FROM users WHERE telegram_id IS NOT NULL").fetchone()["count"]
+        messages = con.execute("SELECT COUNT(*) AS count FROM site_messages WHERE status='جدید'").fetchone()["count"]
     return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/">⚡ HUNTER ADMIN</a><nav><a href="/account">حساب من</a><a href="/admin/branding">لوگوها</a><a href="/admin/settings">تنظیمات</a></nav></header><main class="wrap"><section class="section"><h1>⚙️ مدیریت فروشگاه</h1><div class="dashboard">
 <div class="card"><div class="stat">{{ visits }}</div><div class="stat-label">بازدید صفحات</div></div><div class="card"><div class="stat">{{ regs }}</div><div class="stat-label">ثبت‌نام سایت</div></div><div class="card"><div class="stat">{{ linked }}</div><div class="stat-label">حساب تلگرام متصل</div></div><div class="card"><div class="stat">{{ users|length }}</div><div class="stat-label">مشتریان ربات</div></div><div class="card"><div class="stat">{{ balance|money }}</div><div class="stat-label">مجموع کیف پول</div></div><div class="card"><div class="stat">{{ pending }}</div><div class="stat-label">رسیدهای در انتظار</div></div><div class="card"><div class="stat">{{ deliveries }}</div><div class="stat-label">سفارش‌های در صف تحویل</div></div><div class="card"><div class="stat">{{ completed }}</div><div class="stat-label">سفارش‌های تکمیل‌شده</div></div><div class="card"><div class="stat">{{ messages }}</div><div class="stat-label">پیام‌های پشتیبانی جدید</div></div></div></section>
 <section class="section grid"><a class="card dash-link" href="/admin/branding"><h3>🖼 مدیریت لوگوها</h3><p class="muted">لوگوی سایت، تصویر ربات و کانال را بارگذاری کن.</p></a><a class="card dash-link" href="/admin/settings"><h3>⚙️ تنظیمات سایت</h3><p class="muted">لینک ربات، پشتیبانی و تنظیمات عمومی.</p></a><a class="card dash-link" href="/admin/messages"><h3>📩 پیام‌های پشتیبانی</h3><p class="muted">مشاهده پیام‌های ثبت‌شده مشتریان.</p></a><a class="card dash-link" href="/admin/analytics"><h3>📊 آمار بازدید و ثبت‌نام</h3><p class="muted">گزارش روزانه و آمار کلی سایت.</p></a><a class="card dash-link" href="/admin/orders"><h3>🧾 همه سفارش‌ها</h3><p class="muted">مشاهده سفارش‌های تکمیل‌شده و در انتظار.</p></a><a class="card dash-link" href="/admin/customers"><h3>👥 مشتریان سایت</h3><p class="muted">فهرست حساب‌ها و وضعیت اتصال تلگرام.</p></a><a class="card dash-link" href="/admin/trials"><h3>🎁 درخواست‌های تست</h3><p class="muted">وضعیت درخواست‌های تست رایگان ثبت‌شده در ربات.</p></a><a class="card dash-link" href="/admin/products"><h3>🛒 محصولات فروشگاه</h3><p class="muted">نمایش سرویس‌ها و قیمت‌های فعلی ربات.</p></a><div class="card"><h3>🔌 اتصال پنل VPN</h3><p class="muted">ساخت خودکار کانفیگ، حجم باقی‌مانده و تاریخ انقضا پس از اتصال API پنل فعال می‌شود.</p></div></section></main></body></html>""",
@@ -510,11 +577,18 @@ def admin_orders():
 @admin_required
 def admin_analytics():
     with connect_db() as con:
-        visits = con.execute("SELECT date(created_at) AS day, COUNT(*) AS total FROM site_visits WHERE created_at >= datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day DESC").fetchall()
-        registrations = con.execute("SELECT date(created_at) AS day, COUNT(*) AS total FROM users WHERE created_at >= datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day DESC").fetchall()
-        total_visits = con.execute("SELECT COUNT(*) FROM site_visits").fetchone()[0]
-        today_visits = con.execute("SELECT COUNT(*) FROM site_visits WHERE date(created_at)=date('now')").fetchone()[0]
-        total_users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if os.getenv("DATABASE_URL", "").strip():
+            visits = con.execute("SELECT created_at::date AS day, COUNT(*) AS total FROM site_visits WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '6 days' GROUP BY created_at::date ORDER BY day DESC").fetchall()
+            registrations = con.execute("SELECT created_at::date AS day, COUNT(*) AS total FROM users WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '6 days' GROUP BY created_at::date ORDER BY day DESC").fetchall()
+        else:
+            visits = con.execute("SELECT date(created_at) AS day, COUNT(*) AS total FROM site_visits WHERE created_at >= datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day DESC").fetchall()
+            registrations = con.execute("SELECT date(created_at) AS day, COUNT(*) AS total FROM users WHERE created_at >= datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day DESC").fetchall()
+        total_visits = con.execute("SELECT COUNT(*) AS count FROM site_visits").fetchone()["count"]
+        if os.getenv("DATABASE_URL", "").strip():
+            today_visits = con.execute("SELECT COUNT(*) AS count FROM site_visits WHERE created_at::date=CURRENT_DATE").fetchone()["count"]
+        else:
+            today_visits = con.execute("SELECT COUNT(*) AS count FROM site_visits WHERE date(created_at)=date('now')").fetchone()["count"]
+        total_users = con.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
     return render_template_string("""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">""" + STYLE + """<body><header><a class="brand" href="/admin">⚡ HUNTER ADMIN</a><a href="/admin">بازگشت مدیریت</a></header><main class="wrap"><section class="section"><h1>📊 آمار سایت</h1><div class="dashboard"><div class="card"><div class="stat">{{ total_visits }}</div><div class="stat-label">کل بازدیدهای ثبت‌شده</div></div><div class="card"><div class="stat">{{ today_visits }}</div><div class="stat-label">بازدید امروز (UTC)</div></div><div class="card"><div class="stat">{{ total_users }}</div><div class="stat-label">کل ثبت‌نام‌ها</div></div></div><div class="two-col section"><div class="card"><h2>بازدید روزانه · ۷ روز اخیر</h2>{% for x in visits %}<p>{{ x.day }} <b class="price">{{ x.total }}</b></p>{% else %}<p class="muted">هنوز آماری ثبت نشده است.</p>{% endfor %}</div><div class="card"><h2>ثبت‌نام روزانه · ۷ روز اخیر</h2>{% for x in registrations %}<p>{{ x.day }} <b class="price">{{ x.total }}</b></p>{% else %}<p class="muted">هنوز ثبت‌نامی انجام نشده است.</p>{% endfor %}</div></div><p class="mini">زمان‌بندی دیتابیس بر اساس UTC است. بازدیدهای ثبت‌شده شامل درخواست صفحات غیر استاتیک می‌شود.</p></section></main></body></html>""", visits=visits, registrations=registrations, total_visits=total_visits, today_visits=today_visits, total_users=total_users)
 
 @app.errorhandler(413)
