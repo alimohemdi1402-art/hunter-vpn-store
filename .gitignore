@@ -1,0 +1,8 @@
+*.db
+*.db.*
+*.backup*
+*.log
+__pycache__/
+.env
+.api_token
+.secret_key
